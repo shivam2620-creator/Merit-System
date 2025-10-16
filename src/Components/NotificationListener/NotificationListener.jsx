@@ -13,6 +13,7 @@ import "./style.css";
 const NotificationListener = () => {
   const { notifications, removeNotification, clearNotifications, markReadLocal } = useNotifications();
   const navigate = useNavigate();
+  console.log(notifications)
 
   // derive app route & whether to open in new tab from notification
   const getNavigationTarget = (n) => {
@@ -24,15 +25,14 @@ const NotificationListener = () => {
     const requestId = meta.request_id ?? meta.requestId ?? null;
     const reversalId = meta.reversal_entry_id ?? meta.reversal_entryId ?? null;
 
+    // 1) Prefer mapping by known notification type + meta ids
     switch (type) {
       case "DEMERIT_AWARDED":
       case "MERIT_AWARDED":
-        // points entries show the object_id (entry id)
         if (objId) return { route: `/points-entries/${objId}`, external: false };
         break;
 
       case "MERIT_REVERSED":
-        // prefer reversal_entry_id, fallback to object_id
         if (reversalId) return { route: `/points-entries/${reversalId}`, external: false };
         if (objId) return { route: `/points-entries/${objId}`, external: false };
         break;
@@ -42,26 +42,62 @@ const NotificationListener = () => {
       case "POINT_REQUEST_CANCELLED":
       case "POINT_REQUEST_SUBMITTED":
       case "POINT_REQUEST_MODIFIED":
-        // go to requests page (use request_id)
         if (requestId) return { route: `/requests/${requestId}`, external: false };
-        // fallback: sometimes object_id contains request id
         if (objId) return { route: `/requests/${objId}`, external: false };
         break;
-
+      case "AGGREGATE_UPDATED":
+        return { route : "/",external : false}
       default:
         break;
     }
 
-    // final fallback: if server supplied a relative navigate_url, use it as internal route.
+    // 2) Fallback: if server supplied a navigate_url, try to interpret it.
     if (n.navigate_url && typeof n.navigate_url === "string") {
-      const url = n.navigate_url;
-      // If absolute URL to another domain -> open in new tab.
-      const isAbsolute = /^https?:\/\//i.test(url);
-      if (isAbsolute) return { route: url, external: true };
-      // treat as internal relative route
-      return { route: url, external: false };
+      try {
+        // Build a URL relative to current origin so we can parse either absolute or relative URLs.
+        const parsed = new URL(n.navigate_url, window.location.origin);
+        const isSameOrigin = parsed.origin === window.location.origin;
+        const pathname = parsed.pathname; // e.g. /api/v1/point-entries/<id>/
+
+        // If the URL points to known API endpoints, convert to frontend route:
+        // - /api/v1/point-entries/:id/ -> /points-entries/:id
+        // - /api/v1/point-requests/:id/ -> /requests/:id
+        // - /api/v1/tickets/:id/ -> /tickets/:id
+        // Add other patterns here as needed.
+        const entryMatch = pathname.match(/\/api\/v\d+\/point-entries\/([0-9a-fA-F-]+)\/?$/);
+        if (entryMatch) return { route: `/points-entries/${entryMatch[1]}`, external: false };
+
+        const requestMatch = pathname.match(/\/api\/v\d+\/point-requests\/([0-9a-fA-F-]+)\/?$/);
+        if (requestMatch) return { route: `/requests/${requestMatch[1]}`, external: false };
+
+        const ticketMatch = pathname.match(/\/api\/v\d+\/tickets\/([0-9a-fA-F-]+)\/?$/);
+        if (ticketMatch) return { route: `/tickets/${ticketMatch[1]}`, external: false };
+
+        // If it's same-origin but not an API URL, treat as internal route using the pathname.
+        if (isSameOrigin) {
+          // If the server accidentally returned an API path but unknown shape,
+          // try a simple transformation: remove leading /api/v1 and use remainder.
+          const apiPrefixMatch = pathname.match(/^\/api\/v\d+\/(.+)$/);
+          if (apiPrefixMatch) {
+            // ensure we have a leading slash
+            const converted = `/${apiPrefixMatch[1].replace(/\/$/, "")}`;
+            return { route: converted, external: false };
+          }
+
+          // Otherwise use the pathname as-is (this will navigate inside the SPA)
+          return { route: pathname, external: false };
+        }
+
+        // Different origin => open externally in new tab
+        return { route: parsed.href, external: true };
+      } catch (e) {
+        // If URL parsing fails, fall back to treating it as a relative route string
+        if (n.navigate_url.startsWith("/")) return { route: n.navigate_url, external: false };
+        return { route: n.navigate_url, external: /^https?:\/\//i.test(n.navigate_url) ? true : false };
+      }
     }
 
+    // final fallback: nothing we can do
     return null;
   };
 
@@ -81,15 +117,14 @@ const NotificationListener = () => {
     removeNotification(n.id);
 
     if (target.external) {
-      // open absolute urls in new tab
+      // open absolute external urls in new tab
       window.open(target.route, "_blank", "noopener,noreferrer");
     } else {
-      // internal navigate
+      // internal navigate using react-router
       try {
-        // If the route is absolute path string starting with http(s) but same origin, fall back to location
         navigate(target.route);
       } catch (e) {
-        // fallback
+        // fallback in the rare case navigate fails
         window.location.href = target.route;
       }
     }

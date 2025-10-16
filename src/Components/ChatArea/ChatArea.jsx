@@ -2,6 +2,7 @@
 import React, { useEffect, useRef, useState, useCallback } from "react";
 import "./style.css";
 import axiosInstance from "../../Apis/axiosInstance";
+import { useWebSocket } from "../../Provider/WebSocketProvider";
 
 const ChatArea = ({
   messages,
@@ -40,6 +41,7 @@ const ChatArea = ({
     return `${a.charAt(0)}${b.charAt(0)}`.toUpperCase();
   };
 
+  const { connect } = useWebSocket();
   // fetch user details fallback
   const fetchUserDetail = useCallback(
     async (userId) => {
@@ -64,6 +66,11 @@ const ChatArea = ({
     },
     [employee_name]
   );
+
+  useEffect(() => {
+    connect();
+
+  },[])
 
   useEffect(() => {
     isMountedRef.current = true;

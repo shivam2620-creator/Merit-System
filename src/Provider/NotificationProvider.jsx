@@ -73,11 +73,26 @@ export const NotificationProvider = ({ children }) => {
         }
       };
 
+      // If socket closes unexpectedly, attempt reconnect only when there's a token
       ws.onclose = (ev) => {
-  console.log("Notification WS ❌ closed", ev?.reason ?? ev?.code ?? "");
-  socketRef.current = null;
-  // do not auto-reconnect — manual connection only
-};
+        console.log("Notification WS ❌ closed", ev?.reason ?? ev?.code ?? "");
+        socketRef.current = null;
+
+        if (!reconnectRef.current) {
+          // attempt reconnect after a delay, but only if token still exists
+          reconnectRef.current = setTimeout(() => {
+            reconnectRef.current = null;
+            const t = tokenService.getAccess?.() ?? null;
+            tokenRef.current = t;
+            if (t) {
+              console.log("Notification WS ⏳ attempting reconnect with token");
+              openSocketWithToken(t);
+            } else {
+              console.log("Notification WS ⏳ no token available — not reconnecting");
+            }
+          }, 3000);
+        }
+      };
 
       ws.onerror = (err) => {
         console.error("Notification WS ⚠️ error", err);
@@ -87,7 +102,7 @@ export const NotificationProvider = ({ children }) => {
     }
   }, []);
 
-  // Public: connectNotification() - call manually after login
+  // Public: connectNotification() - call manually after login (still available)
   const connectNotification = useCallback(() => {
     const token = tokenService.getAccess?.();
     if (!token) return false;
@@ -114,6 +129,10 @@ export const NotificationProvider = ({ children }) => {
       socketRef.current?.close();
     } catch {}
     socketRef.current = null;
+    if (reconnectRef.current) {
+      clearTimeout(reconnectRef.current);
+      reconnectRef.current = null;
+    }
   }, []);
 
   // Local helpers
@@ -141,9 +160,18 @@ export const NotificationProvider = ({ children }) => {
       window.__notif_close = close;
     } catch (e) {}
 
+    // Auto-connect if token already present on mount
+    const initialToken = tokenService.getAccess?.() ?? null;
+    tokenRef.current = initialToken;
+    if (initialToken) {
+      // small timeout to avoid racing with other app init
+      setTimeout(() => {
+        connectNotification();
+      }, 100);
+    }
+
     const onStorage = (e) => {
-      // When the access token in localStorage changes we will NOT auto-connect.
-      // We only react to removals (logout) by closing and clearing local state.
+      // react to access token changes: if token removed -> logout behavior
       if (e.key === "access") {
         const newToken = tokenService.getAccess?.() ?? null;
         if (!newToken && tokenRef.current) {
@@ -153,16 +181,17 @@ export const NotificationProvider = ({ children }) => {
           setNotifications([]);
           setUnreadCount(0);
         } else if (newToken && newToken !== tokenRef.current) {
-          // token changed/added: update tokenRef but do NOT auto-open the socket.
+          // token changed/added: store and auto-connect
           tokenRef.current = newToken;
-          // If there's an existing socket, close it so subsequent manual connect starts fresh.
+          // ensure previous socket closed before new connect
           if (socketRef.current) {
             try {
               socketRef.current.close();
             } catch {}
             socketRef.current = null;
           }
-          // IMPORTANT: do not call openSocketWithToken here — connection is manual only.
+          // automatically open socket with the new token
+          connectNotification();
         }
       }
     };
@@ -185,12 +214,8 @@ export const NotificationProvider = ({ children }) => {
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("auth:logout", onAuthLogout);
       close();
-      if (reconnectRef.current) {
-        clearTimeout(reconnectRef.current);
-        reconnectRef.current = null;
-      }
     };
-  }, [connectNotification, close, openSocketWithToken]);
+  }, [connectNotification, close]);
 
   return (
     <NotificationContext.Provider

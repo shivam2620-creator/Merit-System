@@ -3,12 +3,16 @@ import { useWebSocket } from "../../Provider/WebSocketProvider";
 import { useNavigate, useLocation } from "react-router-dom";
 import { FaEnvelope } from "react-icons/fa";
 import "./style.css";
+import { useAuth } from "../../Utils/AuthContext";
 
 const NewMessageModal = () => {
   const { subscribe, unsubscribe } = useWebSocket();
   const [notifications, setNotifications] = useState([]);
   const navigate = useNavigate();
   const location = useLocation();
+  const {user} = useAuth();
+  const isAdmin = user?.role === 'ADMIN'
+
 
   // Extract current conversation ID from URL, e.g., "/tickets/:id"
   const currentConversationId = location.pathname.startsWith("/tickets/")
@@ -60,7 +64,7 @@ const NewMessageModal = () => {
             <span className="nm-modal-close" onClick={() => handleClose(n.id)}>×</span>
           </div>
           <div className="nm-modal-body">
-            <div className="nm-sender-name">{n.senderName}</div>
+            <div className="nm-sender-name">{isAdmin ? n.senderName : "Admin"}</div>
             <div className="nm-message-text">{n.text}</div>
           </div>
           <div className="nm-modal-footer">

@@ -159,6 +159,7 @@ const SingleTicketPage = () => {
       }, 4000);
     } catch (err) {
       toast.error("Failed to send message");
+      console.log(err);
       setMessages((prev) => ({ ...prev, results: prev.results.filter((m) => m.id !== tempId) }));
     } finally {
       setSending(false);
