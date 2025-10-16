@@ -37,6 +37,7 @@
 .sepr-btn[disabled] { opacity:0.6; cursor:not-allowed; }
 .sepr-reversed { border:1.5px solid var(--sep-black); padding:4px 10px; border-radius:10px; font-weight:700; }
 
+
 /* Card & Grid */
 .sep-card { background: var(--sep-bg); border:1px solid var(--sep-card-border); padding:22px; border-radius:12px; box-shadow: var(--sep-shadow); }
 .sep-grid { display:grid; grid-template-columns:1fr 300px; gap:20px; }
